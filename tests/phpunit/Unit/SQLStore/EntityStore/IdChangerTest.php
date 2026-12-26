@@ -8,6 +8,7 @@ use SMW\MediaWiki\JobFactory;
 use SMW\MediaWiki\Jobs\UpdateJob;
 use SMW\SQLStore\EntityStore\IdChanger;
 use SMW\SQLStore\PropertyTableDefinition;
+use SMW\SQLStore\QueryEngine\Fulltext\ReferenceChangeUpdater;
 use SMW\SQLStore\SQLStore;
 use SMW\SQLStore\TableBuilder\FieldType;
 use SMW\Tests\TestEnvironment;
@@ -34,10 +35,11 @@ class IdChangerTest extends TestCase {
 	private $connection;
 	private $jobFactory;
 	private $updateJob;
+	private ReferenceChangeUpdater $referenceChangeUpdater;
 
 	protected function setUp(): void {
 		$this->testEnvironment = new TestEnvironment();
-		$this->testEnvironment->addConfiguration( 'smwgEnabledFulltextSearch', false );
+		$this->referenceChangeUpdater = $this->createStub( ReferenceChangeUpdater::class );
 
 		$this->jobFactory = $this->getMockBuilder( JobFactory::class )
 			->disableOriginalConstructor()
@@ -63,15 +65,10 @@ class IdChangerTest extends TestCase {
 			->willReturn( $this->connection );
 	}
 
-	protected function tearDown(): void {
-		$this->testEnvironment->tearDown();
-		parent::tearDown();
-	}
-
 	public function testCanConstruct() {
 		$this->assertInstanceOf(
 			IdChanger::class,
-			new IdChanger( $this->store )
+			new IdChanger( $this->store, $this->referenceChangeUpdater )
 		);
 	}
 
@@ -84,7 +81,8 @@ class IdChangerTest extends TestCase {
 			->willReturn( $selectBuilder );
 
 		$instance = new IdChanger(
-			$this->store
+			$this->store,
+			$this->referenceChangeUpdater
 		);
 
 		$instance->move( 42 );
@@ -151,6 +149,7 @@ class IdChangerTest extends TestCase {
 
 		$instance = new IdChanger(
 			$this->store,
+			$this->referenceChangeUpdater,
 			$this->jobFactory
 		);
 
@@ -231,6 +230,7 @@ class IdChangerTest extends TestCase {
 
 		$instance = new IdChanger(
 			$this->store,
+			$this->referenceChangeUpdater,
 			$this->jobFactory
 		);
 
@@ -290,6 +290,7 @@ class IdChangerTest extends TestCase {
 
 		$instance = new IdChanger(
 			$this->store,
+			$this->referenceChangeUpdater,
 			$this->jobFactory
 		);
 
@@ -348,7 +349,8 @@ class IdChangerTest extends TestCase {
 			->willReturn( $updateBuilder );
 
 		$instance = new IdChanger(
-			$this->store
+			$this->store,
+			$this->referenceChangeUpdater
 		);
 
 		$instance->change( 42, 1001 );
@@ -404,7 +406,8 @@ class IdChangerTest extends TestCase {
 			->willReturn( $deleteBuilder );
 
 		$instance = new IdChanger(
-			$this->store
+			$this->store,
+			$this->referenceChangeUpdater
 		);
 
 		$instance->change( 42, 1001, SMW_NS_PROPERTY, NS_MAIN );
@@ -461,7 +464,8 @@ class IdChangerTest extends TestCase {
 			->willReturn( $deleteBuilder );
 
 		$instance = new IdChanger(
-			$this->store
+			$this->store,
+			$this->referenceChangeUpdater
 		);
 
 		$instance->change( 42, 1001, SMW_NS_CONCEPT, NS_MAIN );
@@ -501,6 +505,42 @@ class IdChangerTest extends TestCase {
 		$this->assertSame( [], $deleteTables );
 	}
 
+	public function testChangeOfReferencesUpdatesTheIndexOfTheSubjectsThatReferToTheOldId() {
+		$pushedSubjectIds = [];
+		$this->referenceChangeUpdater = $this->newReferenceChangeUpdaterSpy( $pushedSubjectIds );
+
+		$this->newIdChangerWithFooTable( $this->createMockDeleteQueryBuilder() )
+			->change( 42, 1001, NS_MAIN, NS_MAIN, false, true );
+
+		$this->assertEqualsCanonicalizing( [ 7, 8 ], $pushedSubjectIds );
+	}
+
+	public function testChangeOfTheSubjectOnlyUpdatesTheIndexOfTheOldAndTheNewId() {
+		$pushedSubjectIds = [];
+		$this->referenceChangeUpdater = $this->newReferenceChangeUpdaterSpy( $pushedSubjectIds );
+
+		$this->newIdChangerWithFooTable( $this->createMockDeleteQueryBuilder() )
+			->change( 42, 1001, NS_MAIN, NS_MAIN, true, false );
+
+		$this->assertEqualsCanonicalizing( [ 42, 1001 ], $pushedSubjectIds );
+	}
+
+	/**
+	 * @param int[] &$pushedSubjectIds
+	 */
+	private function newReferenceChangeUpdaterSpy( array &$pushedSubjectIds ): ReferenceChangeUpdater {
+		$referenceChangeUpdater = $this->createStub( ReferenceChangeUpdater::class );
+		$referenceChangeUpdater->method( 'findSubjectsByValue' )->willReturnMap( [ [ 42, [ 7 ] ] ] );
+		$referenceChangeUpdater->method( 'findSubjectsByProperty' )->willReturnMap( [ [ 42, [ 8 ] ] ] );
+		$referenceChangeUpdater->method( 'pushUpdates' )->willReturnCallback(
+			static function ( array $subjectIds ) use ( &$pushedSubjectIds ): void {
+				$pushedSubjectIds = $subjectIds;
+			}
+		);
+
+		return $referenceChangeUpdater;
+	}
+
 	private function newIdChangerWithFooTable( DeleteQueryBuilder $deleteBuilder ): IdChanger {
 		$this->store->method( 'getPropertyTables' )->willReturn( [
 			$this->newPropertyTableDefinition( 'smw_foo', [ '_foo' => FieldType::FIELD_ID ] )
@@ -511,7 +551,7 @@ class IdChangerTest extends TestCase {
 		$this->connection->method( 'newUpdateQueryBuilder' )->willReturn( $this->createMockUpdateQueryBuilder() );
 		$this->connection->method( 'newDeleteQueryBuilder' )->willReturn( $deleteBuilder );
 
-		return new IdChanger( $this->store );
+		return new IdChanger( $this->store, $this->referenceChangeUpdater );
 	}
 
 	private function newPropertyTableDefinition( string $name, array $fields ): PropertyTableDefinition {

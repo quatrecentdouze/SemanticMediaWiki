@@ -6,7 +6,6 @@ use MediaWiki\MediaWikiServices;
 use SMW\MediaWiki\Connection\Sequence;
 use SMW\MediaWiki\JobFactory;
 use SMW\SQLStore\QueryEngine\Fulltext\ReferenceChangeUpdater;
-use SMW\SQLStore\QueryEngine\FulltextSearchTableFactory;
 use SMW\SQLStore\SQLStore;
 use SMW\SQLStore\TableBuilder\FieldType;
 use stdClass;
@@ -24,6 +23,7 @@ class IdChanger {
 	 */
 	public function __construct(
 		private readonly SQLStore $store,
+		private readonly ReferenceChangeUpdater $referenceChangeUpdater,
 		private ?JobFactory $jobFactory = null,
 	) {
 		if ( $this->jobFactory === null ) {
@@ -159,8 +159,7 @@ class IdChanger {
 
 		$connection = $this->store->getConnection( 'mw.db' );
 
-		$referenceChangeUpdater = ( new FulltextSearchTableFactory() )->newReferenceChangeUpdater( $this->store );
-		$fulltextSubjectIds = $this->findFulltextSubjects( $referenceChangeUpdater, $old_id, $new_id, $s_data, $po_data );
+		$fulltextSubjectIds = $this->findFulltextSubjects( $old_id, $new_id, $s_data, $po_data );
 
 		// Change all id entries in property tables:
 		foreach ( $this->store->getPropertyTables() as $proptable ) {
@@ -216,7 +215,7 @@ class IdChanger {
 
 		$this->update_concept( $old_id, $new_id, $old_ns, $new_ns, $s_data, $po_data );
 
-		$referenceChangeUpdater->pushUpdates( $fulltextSubjectIds );
+		$this->referenceChangeUpdater->pushUpdates( $fulltextSubjectIds );
 	}
 
 	/**
@@ -227,7 +226,6 @@ class IdChanger {
 	 * @return int[]
 	 */
 	private function findFulltextSubjects(
-		ReferenceChangeUpdater $referenceChangeUpdater,
 		int $oldId,
 		int $newId,
 		bool $subjectChanges,
@@ -238,8 +236,8 @@ class IdChanger {
 		if ( $referencesChange ) {
 			$subjectIds = array_merge(
 				$subjectIds,
-				$referenceChangeUpdater->findSubjectsByValue( $oldId ),
-				$referenceChangeUpdater->findSubjectsByProperty( $oldId )
+				$this->referenceChangeUpdater->findSubjectsByValue( $oldId ),
+				$this->referenceChangeUpdater->findSubjectsByProperty( $oldId )
 			);
 		}
 

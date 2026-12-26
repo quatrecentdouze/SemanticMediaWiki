@@ -18,7 +18,6 @@ use SMW\Settings;
 use SMW\SQLStore\Lookup\RedirectTargetLookup;
 use SMW\SQLStore\PropertyTable\PropertyTableHashes;
 use SMW\SQLStore\PropertyTableInfoFetcher;
-use SMW\SQLStore\QueryEngine\FulltextSearchTableFactory;
 use SMW\SQLStore\RedirectStore;
 use SMW\SQLStore\SQLStore;
 use SMW\SQLStore\SQLStoreFactory;
@@ -701,7 +700,7 @@ class EntityIdManager {
 			$this->setCache( $title, $namespace, $iw, $subobjectName, $id, $sortkey );
 
 			// The full-text index holds the sort key for each subject that has this entity as a value
-			$referenceChangeUpdater = ( new FulltextSearchTableFactory() )->newReferenceChangeUpdater( $this->store );
+			$referenceChangeUpdater = $this->factory->newReferenceChangeUpdater();
 			$referenceChangeUpdater->pushUpdates( $referenceChangeUpdater->findSubjectsByValue( $id ) );
 		}
 
