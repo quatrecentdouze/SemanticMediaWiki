@@ -6,6 +6,8 @@ use MediaWiki\MediaWikiServices;
 use MediaWiki\Title\Title;
 use SMW\DataItems\Property;
 use SMW\DataItems\WikiPage;
+use SMW\MediaWiki\Jobs\FulltextSearchTableUpdateJob;
+use SMW\SQLStore\TableFieldUpdater;
 use SMW\Tests\SMWIntegrationTestCase;
 use SMW\Tests\TestEnvironment;
 use SMW\Tests\Utils\FulltextRebuildFixtureTrait;
@@ -105,6 +107,22 @@ class ReferenceChangeUpdaterTest extends SMWIntegrationTestCase {
 		$this->assertSame( 'changedsortkey', $this->indexedText( 'Sorted value user' ) );
 	}
 
+	public function testSortKeyThatAnotherProcessChangedIsIndexedRatherThanACachedOne(): void {
+		$this->save( 'Cached value', 'Value' );
+		$this->save( 'Cached value user', '[[Reference change page::Cached value]]' );
+		$valueId = $this->pageId( 'Cached value' );
+		$this->getStore()->getObjectIds()->getDataItemById( $valueId );
+
+		( new TableFieldUpdater( $this->getStore() ) )->updateSortField( $valueId, 'Othersortkey' );
+		( new FulltextSearchTableUpdateJob(
+			Title::newFromText( 'Cached value user' ),
+			[ 'subjects' => [ $this->pageId( 'Cached value user' ) ] ],
+			$this->getStore()
+		) )->run();
+
+		$this->assertSame( 'othersortkey', $this->indexedText( 'Cached value user' ) );
+	}
+
 	public function testEntryOfASubjectThatGetsANewIdMovesToIt(): void {
 		$this->save( 'Renumbered', '[[Reference change page::Somevalue]]' );
 		$subject = new WikiPage( 'Renumbered', NS_MAIN );
@@ -137,6 +155,10 @@ class ReferenceChangeUpdaterTest extends SMWIntegrationTestCase {
 		$subject = new WikiPage( str_replace( ' ', '_', $page ), NS_MAIN, '', $subobject );
 
 		return $this->readIndexEntry( $this->getStore()->getObjectIds()->getId( $subject ), $this->propertyId( $property ) );
+	}
+
+	private function pageId( string $page ): int {
+		return $this->getStore()->getObjectIds()->getId( new WikiPage( str_replace( ' ', '_', $page ), NS_MAIN ) );
 	}
 
 	private function propertyId( string $label ): int {

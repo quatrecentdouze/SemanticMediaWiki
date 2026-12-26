@@ -35,6 +35,10 @@ class FulltextSearchTableUpdateJob extends Job {
 	 * @since  2.5
 	 */
 	public function run(): bool {
+		// A runner that runs many jobs, as runJobs.php --wait does, would otherwise index
+		// the sort keys it cached before another process changed them
+		$this->store->getObjectIds()->initCache();
+
 		$fulltextSearchTableFactory = new FulltextSearchTableFactory();
 
 		if ( $this->hasParameter( 'subjects' ) ) {
