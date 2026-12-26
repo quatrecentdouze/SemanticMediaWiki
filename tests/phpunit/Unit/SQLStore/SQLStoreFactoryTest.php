@@ -90,6 +90,8 @@ class SQLStoreFactoryTest extends TestCase {
 		$this->store = $this->getMockBuilder( SQLStore::class )
 			->disableOriginalConstructor()
 			->getMock();
+
+		$this->store->method( 'getObjectIds' )->willReturn( $this->createStub( EntityIdManager::class ) );
 	}
 
 	public function testCanConstruct() {

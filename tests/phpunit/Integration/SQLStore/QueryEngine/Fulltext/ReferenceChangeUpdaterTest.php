@@ -2,11 +2,18 @@
 
 namespace SMW\Tests\Integration\SQLStore\QueryEngine\Fulltext;
 
+use Closure;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Title\Title;
 use SMW\DataItems\Property;
 use SMW\DataItems\WikiPage;
+use SMW\MediaWiki\Connection\Database;
 use SMW\MediaWiki\Jobs\FulltextSearchTableUpdateJob;
+use SMW\Services\ServicesFactory as ApplicationFactory;
+use SMW\SQLStore\QueryEngine\Fulltext\ReferenceChangeUpdater;
+use SMW\SQLStore\QueryEngine\Fulltext\SearchTableRebuilder;
+use SMW\SQLStore\QueryEngine\Fulltext\SearchTableUpdater;
+use SMW\SQLStore\QueryEngine\FulltextSearchTableFactory;
 use SMW\SQLStore\TableFieldUpdater;
 use SMW\Tests\SMWIntegrationTestCase;
 use SMW\Tests\TestEnvironment;
@@ -123,6 +130,19 @@ class ReferenceChangeUpdaterTest extends SMWIntegrationTestCase {
 		$this->assertSame( 'othersortkey', $this->indexedText( 'Cached value user' ) );
 	}
 
+	public function testSortKeyThatChangesWhileSubjectsAreUpdatedIsIndexedForTheSubjectsAfterTheChange(): void {
+		$this->save( 'Batch value', 'Value' );
+		$this->save( 'First batch user', '[[Reference change page::Batch value]]' );
+		$this->save( 'Second batch user', '[[Reference change page::Batch value]]' );
+		$valueId = $this->pageId( 'Batch value' );
+
+		$this->newUpdaterThatRunsAfterEachSubject(
+			fn () => ( new TableFieldUpdater( $this->getStore() ) )->updateSortField( $valueId, 'Laterkey' )
+		)->updateSubjects( [ $this->pageId( 'First batch user' ), $this->pageId( 'Second batch user' ) ] );
+
+		$this->assertSame( 'laterkey', $this->indexedText( 'Second batch user' ) );
+	}
+
 	public function testEntryOfASubjectThatGetsANewIdMovesToIt(): void {
 		$this->save( 'Renumbered', '[[Reference change page::Somevalue]]' );
 		$subject = new WikiPage( 'Renumbered', NS_MAIN );
@@ -138,6 +158,41 @@ class ReferenceChangeUpdaterTest extends SMWIntegrationTestCase {
 				'old id' => $this->readIndexEntry( $oldId, $pid ),
 				'new id' => $this->readIndexEntry( $this->getStore()->getObjectIds()->getId( $subject ), $pid )
 			]
+		);
+	}
+
+	private function newUpdaterThatRunsAfterEachSubject( Closure $afterEachSubject ): ReferenceChangeUpdater {
+		$store = $this->getStore();
+		$connection = $store->getConnection( 'mw.db' );
+
+		$searchTableRebuilder = new class(
+			$connection,
+			( new FulltextSearchTableFactory() )->newSearchTableUpdater( $store ),
+			$afterEachSubject
+		) extends SearchTableRebuilder {
+
+			public function __construct(
+				Database $connection,
+				SearchTableUpdater $searchTableUpdater,
+				private readonly Closure $afterEachSubject
+			) {
+				parent::__construct( $connection, $searchTableUpdater );
+			}
+
+			public function rebuildChunk( int $fromSid = 0, int $batchSize = self::DEFAULT_BATCH_SIZE ): ?int {
+				$nextSid = parent::rebuildChunk( $fromSid, $batchSize );
+				( $this->afterEachSubject )();
+
+				return $nextSid;
+			}
+
+		};
+
+		return new ReferenceChangeUpdater(
+			$connection,
+			$searchTableRebuilder,
+			ApplicationFactory::getInstance()->newJobFactory(),
+			$store->getObjectIds()
 		);
 	}
 

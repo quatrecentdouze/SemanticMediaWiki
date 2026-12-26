@@ -172,7 +172,8 @@ class FulltextSearchTableFactory {
 		return new ReferenceChangeUpdater(
 			$store->getConnection( 'mw.db' ),
 			$this->newSearchTableRebuilder( $store ),
-			ApplicationFactory::getInstance()->newJobFactory()
+			ApplicationFactory::getInstance()->newJobFactory(),
+			$store->getObjectIds()
 		);
 	}
 

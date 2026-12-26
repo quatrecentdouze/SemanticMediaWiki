@@ -7,6 +7,7 @@ use SMW\DataItems\DataItem;
 use SMW\DataItems\Property;
 use SMW\MediaWiki\Connection\Database;
 use SMW\MediaWiki\JobFactory;
+use SMW\SQLStore\EntityStore\EntityIdManager;
 use SMW\SQLStore\PropertyTableDefinition;
 
 /**
@@ -33,6 +34,7 @@ class ReferenceChangeUpdater {
 		private readonly Database $connection,
 		private readonly SearchTableRebuilder $searchTableRebuilder,
 		private readonly JobFactory $jobFactory,
+		private readonly EntityIdManager $entityIdManager,
 	) {
 	}
 
@@ -95,6 +97,9 @@ class ReferenceChangeUpdater {
 			// The rebuild reads from a replica that has to have the change behind this job, and
 			// a later edit of the subject, which it would otherwise overwrite with the old text
 			$this->connection->commitAndWaitForReplication( __METHOD__, $ticket );
+			// A sort key that another process changed after an earlier subject was read
+			// would otherwise come from the cache
+			$this->entityIdManager->initCache();
 			$this->searchTableRebuilder->rebuildChunk( $subjectId, 1 );
 		}
 	}

@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use SMW\MediaWiki\Connection\Database;
 use SMW\MediaWiki\JobFactory;
 use SMW\MediaWiki\Jobs\FulltextSearchTableUpdateJob;
+use SMW\SQLStore\EntityStore\EntityIdManager;
 use SMW\SQLStore\QueryEngine\Fulltext\ReferenceChangeUpdater;
 use SMW\SQLStore\QueryEngine\Fulltext\SearchTableRebuilder;
 
@@ -47,7 +48,12 @@ class ReferenceChangeUpdaterTest extends TestCase {
 			}
 		);
 
-		return new ReferenceChangeUpdater( $this->createMock( Database::class ), $searchTableRebuilder, $jobFactory );
+		return new ReferenceChangeUpdater(
+			$this->createMock( Database::class ),
+			$searchTableRebuilder,
+			$jobFactory,
+			$this->createStub( EntityIdManager::class )
+		);
 	}
 
 }
